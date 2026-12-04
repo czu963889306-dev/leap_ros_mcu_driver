@@ -44,6 +44,11 @@ static constexpr float kUltrasonicRangeMinM = 0.02f;
 static constexpr float kUltrasonicRangeMaxM = 4.0f;
 static constexpr int kInitialAgentPingTimeoutMs = 300;
 static constexpr uint8_t kInitialAgentPingAttempts = 3;
+// XRCE reserved value: the Agent supplies the participant's DDS domain.
+static constexpr size_t kAgentAssignedDomainId = 255;
+static constexpr uint32_t kSessionPingIntervalMs = 1000;
+static constexpr int kSessionPingTimeoutMs = 50;
+static constexpr unsigned kSessionPingFailureLimit = 3;
 
 }  // namespace ros
 }  // namespace leap_config

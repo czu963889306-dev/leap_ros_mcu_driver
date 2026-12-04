@@ -31,7 +31,7 @@
 
 ## micro-ROS
 
-`micro_ros` 模式使用 Wi-Fi UDP；`microros_uart` 模式使用与 MAVLink UART 相同的 UART0，不依赖 Wi-Fi 连接。UART 参数为 GPIO43 (TX)、GPIO44 (RX)、921600 波特率、8N1、无硬件流控。进入 UART 模式后固件默认等待系统启动 8 秒，再建立 micro-ROS 会话，无需额外握手；串口接收数据按二进制 XRCE-DDS 帧处理，不打印接收内容。
+`micro_ros` 模式使用 Wi-Fi UDP；`microros_uart` 模式使用与 MAVLink UART 相同的 UART0，不依赖 Wi-Fi 连接。UART 参数为 GPIO43 (TX)、GPIO44 (RX)、默认 921600 波特率（网页可修改，范围 9600–5000000）、8N1、无硬件流控。进入 UART 模式后固件默认等待系统启动 8 秒，再建立 micro-ROS 会话，无需额外握手；串口接收数据按二进制 XRCE-DDS 帧处理，不打印接收内容。
 
 `micro_ros` 传输方式为基于 Wi-Fi 的自定义 UDP；`microros_uart` 传输方式为 UART0 自定义串口传输。
 
@@ -266,7 +266,17 @@ MAVLink 电池字段：
 | `mavlink_udp` | MAVLink UDP 任务接收和发布；micro-ROS 与 MAVLink UART 不工作 |
 | `uart_mavlink` | MAVLink UART 任务接收和发布；micro-ROS 与 MAVLink UDP 不工作 |
 
-网页运行配置会将通信模式和 micro-ROS agent 地址保存到 NVS，重启后仍然生效。
+网页运行配置会将通信模式、micro-ROS agent 地址和 micro-ROS UART 波特率保存到 NVS，重启后仍然生效。仅修改 UART 波特率时无需重启，micro-ROS 任务会重建串口会话；Agent 必须使用相同的波特率。通信模式或 Agent 地址/端口变更仍会触发设备重启。
+
+### 网页运行配置接口
+
+`GET /api/status` 的 `runtime.microros_uart_baud_rate` 返回当前配置的波特率（不表示 Agent 已连接）。`POST /api/runtime-config` 接收 `application/x-www-form-urlencoded`，例如当前已处于 `microros_uart` 模式且 Agent 地址、端口未变时：
+
+```text
+comm_mode=microros_uart&microros_agent_ip=192.168.31.214&microros_agent_port=8888&microros_uart_baud_rate=460800
+```
+
+成功返回 `{"ok":true,"restart":false}`；若同时修改模式或 Agent 地址/端口则返回 `{"ok":true,"restart":true}`。波特率必须是 9600–5000000 的十进制整数，非法值返回 HTTP 400 且不保存。旧客户端省略 `microros_uart_baud_rate` 时保留原值。该值保存在 NVS 的 `runtime_cfg/uros_baud`（u32）；旧配置没有该键或值超出范围时使用编译期默认值 `921600`。UART 驱动初始化失败时，通信任务保留目标配置并重试。
 
 ## BOOT 键回到配网模式
 

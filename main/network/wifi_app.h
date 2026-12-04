@@ -14,6 +14,7 @@ struct WifiRuntimeConfig {
     WifiCommMode comm_mode;
     char microros_agent_ip[kMicroRosAgentIpMaxLen];
     uint16_t microros_agent_port;
+    uint32_t microros_uart_baud_rate;
 };
 
 bool wifi_init_sta(void);

@@ -414,7 +414,12 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
           <label id="agent-port-label" for="agent-port">micro-ROS Agent Port</label>
           <input id="agent-port" name="microros_agent_port" type="number" min="1" max="65535" required>
         </div>
-        <button id="runtime-submit-btn" class="submit" type="submit">保存通信设置并重启</button>
+        <div>
+          <label id="uart-baud-label" for="uart-baud">micro-ROS UART 波特率</label>
+          <input id="uart-baud" name="microros_uart_baud_rate" type="number" min="9600" max="5000000" step="1" value="921600" required>
+          <p id="uart-baud-hint" class="updated">仅修改波特率无需重启；请同步修改 Agent 串口波特率。修改协议或 Agent 地址会重启设备。</p>
+        </div>
+        <button id="runtime-submit-btn" class="submit" type="submit">保存通信设置</button>
       </form>
     </section>
     <section class="dashboard">
@@ -520,6 +525,7 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
     const commModeInput = document.getElementById('comm-mode');
     const agentIpInput = document.getElementById('agent-ip');
     const agentPortInput = document.getElementById('agent-port');
+    const uartBaudInput = document.getElementById('uart-baud');
     const cameraForm = document.getElementById('camera-form');
     const cameraSsidInput = document.getElementById('camera-ssid');
     const cameraPasswordInput = document.getElementById('camera-password');
@@ -564,11 +570,14 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
         runtimeTitle: '通信设置',
         runtimeLoading: '加载中...',
         runtimeSaved: '已保存，设备正在重启...',
+        runtimeApplied: '已保存，无需重启；UART 模式将按新波特率重新连接 Agent。',
         runtimeSaveFailed: (message) => `保存失败：${message}`,
         commModeLabel: '默认通信协议',
         agentIpLabel: 'micro-ROS Agent IP',
         agentPortLabel: 'micro-ROS Agent Port',
-        runtimeSubmit: '保存通信设置并重启',
+        uartBaudLabel: 'micro-ROS UART 波特率',
+        uartBaudHint: '仅修改波特率无需重启；请同步修改 Agent 串口波特率。修改协议或 Agent 地址会重启设备。',
+        runtimeSubmit: '保存通信设置',
         cameraProvisionSaved: '摄像头配网命令已发送，等待摄像头重启或更新状态...',
         cameraProvisionFailed: (message) => `摄像头配网失败：${message}`,
         cameraSsidLabel: '摄像头 Wi-Fi 名称',
@@ -628,11 +637,14 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
         runtimeTitle: 'Communication Settings',
         runtimeLoading: 'Loading...',
         runtimeSaved: 'Saved. Device is restarting...',
+        runtimeApplied: 'Saved without restarting. UART mode will reconnect to the Agent at the new baud rate.',
         runtimeSaveFailed: (message) => `Save failed: ${message}`,
         commModeLabel: 'Default Protocol',
         agentIpLabel: 'micro-ROS Agent IP',
         agentPortLabel: 'micro-ROS Agent Port',
-        runtimeSubmit: 'Save Settings and Restart',
+        uartBaudLabel: 'micro-ROS UART Baud Rate',
+        uartBaudHint: 'Baud-only changes apply without restarting; update the Agent baud rate too. Protocol or Agent address changes restart the device.',
+        runtimeSubmit: 'Save Settings',
         cameraProvisionSaved: 'Camera provisioning command sent. Waiting for the camera to restart or update status...',
         cameraProvisionFailed: (message) => `Camera provisioning failed: ${message}`,
         cameraSsidLabel: 'Camera Wi-Fi Name',
@@ -688,6 +700,8 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
       document.getElementById('comm-mode-label').textContent = i18n.commModeLabel;
       document.getElementById('agent-ip-label').textContent = i18n.agentIpLabel;
       document.getElementById('agent-port-label').textContent = i18n.agentPortLabel;
+      document.getElementById('uart-baud-label').textContent = i18n.uartBaudLabel;
+      document.getElementById('uart-baud-hint').textContent = i18n.uartBaudHint;
       document.getElementById('runtime-submit-btn').textContent = i18n.runtimeSubmit;
       document.getElementById('camera-ssid-label').textContent = i18n.cameraSsidLabel;
       document.getElementById('camera-password-label').textContent = i18n.cameraPasswordLabel;
@@ -902,8 +916,12 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
         if (runtime.comm_mode) commModeInput.value = runtime.comm_mode;
         if (runtime.microros_agent_ip) agentIpInput.value = runtime.microros_agent_ip;
         if (runtime.microros_agent_port) agentPortInput.value = runtime.microros_agent_port;
+        if (runtime.microros_uart_baud_rate) uartBaudInput.value = runtime.microros_uart_baud_rate;
       }
-      text('runtime-status', `${runtime.comm_mode || '--'} | ${runtime.microros_agent_ip || '--'}:${runtime.microros_agent_port || '--'}`);
+      const transportStatus = runtime.comm_mode === 'microros_uart'
+        ? `${runtime.microros_uart_baud_rate || '--'} baud`
+        : `${runtime.microros_agent_ip || '--'}:${runtime.microros_agent_port || '--'}`;
+      text('runtime-status', `${runtime.comm_mode || '--'} | ${transportStatus}`);
     }
 
     async function refreshStatus() {
@@ -932,6 +950,7 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
       body.set('comm_mode', commModeInput.value);
       body.set('microros_agent_ip', agentIpInput.value.trim());
       body.set('microros_agent_port', agentPortInput.value.trim());
+      body.set('microros_uart_baud_rate', uartBaudInput.value.trim());
       try {
         const response = await fetch('/api/runtime-config', {
           method: 'POST',
@@ -941,8 +960,9 @@ static const char kProvisionHtmlTemplate[] = R"HTML(
         if (!response.ok) {
           throw new Error(await response.text() || `HTTP ${response.status}`);
         }
+        const result = await response.json();
         runtimeFormDirty = false;
-        text('runtime-status', i18n.runtimeSaved);
+        text('runtime-status', result.restart ? i18n.runtimeSaved : i18n.runtimeApplied);
       } catch (error) {
         text('runtime-status', i18n.runtimeSaveFailed(error.message));
       }

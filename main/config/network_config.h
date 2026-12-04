@@ -18,6 +18,7 @@ static constexpr const char *kRuntimeCfgNamespace = "runtime_cfg";
 static constexpr const char *kRuntimeCfgCommModeKey = "comm_mode";
 static constexpr const char *kRuntimeCfgMicroRosAgentIpKey = "uros_ip";
 static constexpr const char *kRuntimeCfgMicroRosAgentPortKey = "uros_port";
+static constexpr const char *kRuntimeCfgMicroRosUartBaudRateKey = "uros_baud";
 static constexpr const char *kDefaultStaSsid = "Maturo";
 static constexpr const char *kDefaultStaPassword = "maturo2026";
 static constexpr const char *kDefaultMicroRosAgentIp = "192.168.31.214";
@@ -27,6 +28,11 @@ static constexpr uart_port_t kMicroRosUartPort = UART_NUM_0;
 static constexpr gpio_num_t kMicroRosUartTxPin = GPIO_NUM_43;
 static constexpr gpio_num_t kMicroRosUartRxPin = GPIO_NUM_44;
 static constexpr int kMicroRosUartBaudRate = 921600;
+static constexpr uint32_t kMicroRosUartMinBaudRate = 9600;
+static constexpr uint32_t kMicroRosUartMaxBaudRate = 5000000;
+inline bool is_valid_microros_uart_baud_rate(uint32_t baud_rate) {
+    return baud_rate >= kMicroRosUartMinBaudRate && baud_rate <= kMicroRosUartMaxBaudRate;
+}
 static constexpr size_t kMicroRosUartRxBufferSize = 4096;
 static constexpr size_t kMicroRosUartTxBufferSize = 8192;
 static constexpr int kMicroRosUartReadMaxWaitMs = 20;

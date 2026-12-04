@@ -126,11 +126,13 @@ void wifi_get_default_runtime_config(WifiRuntimeConfig *config) {
             sizeof(config->microros_agent_ip) - 1);
     config->microros_agent_ip[sizeof(config->microros_agent_ip) - 1] = '\0';
     config->microros_agent_port = net_cfg::kDefaultMicroRosAgentPort;
+    config->microros_uart_baud_rate = net_cfg::kMicroRosUartBaudRate;
 }
 
 static bool is_valid_runtime_config(const WifiRuntimeConfig *config) {
     if (config == NULL || config->microros_agent_ip[0] == '\0' ||
-        config->microros_agent_port == 0) {
+        config->microros_agent_port == 0 ||
+        !net_cfg::is_valid_microros_uart_baud_rate(config->microros_uart_baud_rate)) {
         return false;
     }
 
@@ -415,6 +417,18 @@ esp_err_t wifi_load_runtime_config(WifiRuntimeConfig *config) {
         err = read_err;
     }
 
+    uint32_t baud_rate = config->microros_uart_baud_rate;
+    read_err = nvs_get_u32(handle, net_cfg::kRuntimeCfgMicroRosUartBaudRateKey, &baud_rate);
+    if (read_err == ESP_OK) {
+        if (net_cfg::is_valid_microros_uart_baud_rate(baud_rate)) {
+            config->microros_uart_baud_rate = baud_rate;
+        } else {
+            ESP_LOGW(TAG, "Invalid saved micro-ROS UART baud rate; using default");
+        }
+    } else if (read_err != ESP_ERR_NVS_NOT_FOUND) {
+        err = read_err;
+    }
+
     nvs_close(handle);
 
     if (!is_valid_runtime_config(config)) {
@@ -444,6 +458,10 @@ esp_err_t wifi_save_runtime_config(const WifiRuntimeConfig *config) {
     if (err == ESP_OK) {
         err = nvs_set_u16(handle, net_cfg::kRuntimeCfgMicroRosAgentPortKey,
                           config->microros_agent_port);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_u32(handle, net_cfg::kRuntimeCfgMicroRosUartBaudRateKey,
+                          config->microros_uart_baud_rate);
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);

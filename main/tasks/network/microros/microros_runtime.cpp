@@ -68,6 +68,7 @@ static bool create_ros_entities() {
     s_init_options = rcl_get_zero_initialized_init_options();
     MICROROS_RCCHECK(rcl_init_options_init(&s_init_options, s_allocator));
     s_init_options_initialized = true;
+    MICROROS_RCCHECK(rcl_init_options_set_domain_id(&s_init_options, ros_cfg::kAgentAssignedDomainId));
 
     const rmw_ret_t ping_ret = rmw_uros_ping_agent(ros_cfg::kInitialAgentPingTimeoutMs, ros_cfg::kInitialAgentPingAttempts);
     if (ping_ret != RMW_RET_OK) {
@@ -401,26 +402,35 @@ void microros_runtime_loop(void) {
 
     // UART0 is also the boot console. Leave it at the console settings long
     // enough for the Wi-Fi/IP startup logs to be emitted before micro-ROS
-    // switches it to the XRCE-DDS UART transport (921600 baud).
+    // switches it to the configured XRCE-DDS UART baud rate.
     if (system_globals().runtime.wifi_comm_mode == WifiCommMode::kMicroRosUart) {
         ESP_LOGI(kTag, "Delaying micro-ROS UART startup for %u ms",
                  static_cast<unsigned>(net_cfg::kMicroRosUartStartupDelayMs));
         vTaskDelay(pdMS_TO_TICKS(net_cfg::kMicroRosUartStartupDelayMs));
     }
 
+    TickType_t last_ping_tick = 0;
+    unsigned missed_pings = 0;
     while (1) {
         const bool use_udp = system_globals().runtime.wifi_comm_mode == WifiCommMode::kMicroRos;
         const bool use_uart = system_globals().runtime.wifi_comm_mode == WifiCommMode::kMicroRosUart;
         if (use_udp || use_uart) {
+            if (use_uart && s_ros_created &&
+                s_uart_ctx.baud_rate != system_globals().runtime.microros_uart_baud_rate.load()) {
+                ESP_LOGI(kTag, "micro-ROS UART baud rate changed; recreating session");
+                destroy_ros_entities();
+            }
             if (!s_ros_created) {
                 const bool transport_ready = use_uart ? setup_uart_transport() : setup_udp_transport();
                 if (transport_ready && create_ros_entities()) {
+                    last_ping_tick = xTaskGetTickCount();
+                    missed_pings = 0;
                     if (use_uart) {
                         ESP_LOGI(kTag, "micro-ROS UART active: UART%d TX=%d RX=%d baud=%d, pub=/odom,/imu,/scan,/battery_state,/ultrasonic,/wifi_config, sub=/cmd_vel,/host_info, srv=/set_speed_pid,/get_speed_pid",
                                  static_cast<int>(net_cfg::kMicroRosUartPort),
                                  static_cast<int>(net_cfg::kMicroRosUartTxPin),
                                  static_cast<int>(net_cfg::kMicroRosUartRxPin),
-                                 net_cfg::kMicroRosUartBaudRate);
+                                 static_cast<int>(s_uart_ctx.baud_rate));
                     } else {
                         ESP_LOGI(kTag, "micro-ROS active: agent=%s:%u, pub=/odom,/imu,/scan,/battery_state,/ultrasonic,/wifi_config, sub=/cmd_vel,/host_info, srv=/set_speed_pid,/get_speed_pid",
                                  system_globals().runtime.microros_agent_ip,
@@ -432,12 +442,23 @@ void microros_runtime_loop(void) {
                     continue;
                 }
             }
-            update_time_sync(ros_cfg::kTimeSyncRuntimeTimeoutMs);
-            if (!spin_once(ros_cfg::kPublishPeriodMs)) {
-                ESP_LOGW(kTag, "micro-ROS transport stopped; recreating session");
+            const TickType_t now = xTaskGetTickCount();
+            if (now - last_ping_tick >= pdMS_TO_TICKS(ros_cfg::kSessionPingIntervalMs)) {
+                last_ping_tick = now;
+                // With an active context this probes the existing XRCE session.
+                if (rmw_uros_ping_agent(ros_cfg::kSessionPingTimeoutMs, 1) == RMW_RET_OK) {
+                    missed_pings = 0;
+                } else {
+                    ++missed_pings;
+                }
+            }
+            if (missed_pings >= ros_cfg::kSessionPingFailureLimit || !spin_once(ros_cfg::kPublishPeriodMs)) {
+                ESP_LOGW(kTag, "Recreating micro-ROS session (consecutive missed pings: %u)", missed_pings);
                 destroy_ros_entities();
                 vTaskDelay(pdMS_TO_TICKS(1000));
+                continue;
             }
+            update_time_sync(ros_cfg::kTimeSyncRuntimeTimeoutMs);
         } else {
             if (s_ros_created) {
                 destroy_ros_entities();

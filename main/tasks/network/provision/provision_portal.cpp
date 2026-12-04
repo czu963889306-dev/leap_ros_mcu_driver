@@ -3,6 +3,7 @@
 #include "system_globals.h"
 #include "camera_i2c_client.h"
 #include "wifi_app.h"
+#include "network_config.h"
 #include "msg/battery_msg.h"
 #include "msg/gamepad_msg.h"
 #include "msg/imu_msg.h"
@@ -12,6 +13,7 @@
 #include "msg/ultrasonic_msg.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -571,8 +573,9 @@ static esp_err_t status_get_handler(httpd_req_t *req) {
         s_status_json,
         kStatusJsonSize,
         &offset,
-        ",\"microros_agent_port\":%u}",
-        static_cast<unsigned>(system_globals().runtime.microros_agent_port));
+        ",\"microros_agent_port\":%u,\"microros_uart_baud_rate\":%lu}",
+        static_cast<unsigned>(system_globals().runtime.microros_agent_port),
+        static_cast<unsigned long>(system_globals().runtime.microros_uart_baud_rate.load()));
 
     ok = ok && append_text(s_status_json, kStatusJsonSize, &offset, ",\"wifi\":{\"mode\":");
     ok = ok && append_json_string(s_status_json, kStatusJsonSize, &offset, wifi_mode_to_string(wifi_mode));
@@ -875,21 +878,52 @@ static esp_err_t runtime_config_post_handler(httpd_req_t *req) {
     }
 
     char body[256] = {0};
-    const int received = httpd_req_recv(req, body, req->content_len);
-    if (received <= 0) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "read failed");
-        return ESP_FAIL;
+    size_t received = 0;
+    while (received < req->content_len) {
+        const int chunk = httpd_req_recv(req, body + received, req->content_len - received);
+        if (chunk <= 0) {
+            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "read failed");
+            return ESP_FAIL;
+        }
+        received += static_cast<size_t>(chunk);
     }
     body[received] = '\0';
+    if (memchr(body, '\0', received) != nullptr || strstr(body, "%00") != nullptr) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid payload");
+        return ESP_FAIL;
+    }
 
     char comm_mode_value[16] = {0};
     char agent_ip[16] = {0};
     char agent_port_value[8] = {0};
+    // Match the body size so an overlong value cannot become valid by truncation.
+    char uart_baud_value[256] = {0};
     extract_form_field(body, "comm_mode", comm_mode_value, sizeof(comm_mode_value));
     extract_form_field(body, "microros_agent_ip", agent_ip, sizeof(agent_ip));
     extract_form_field(body, "microros_agent_port", agent_port_value, sizeof(agent_port_value));
+    const bool has_uart_baud = extract_form_field(
+        body, "microros_uart_baud_rate", uart_baud_value, sizeof(uart_baud_value));
 
     WifiRuntimeConfig config = {};
+    // Older clients may omit this new field; retain the current setting.
+    config.microros_uart_baud_rate = system_globals().runtime.microros_uart_baud_rate.load();
+    if (has_uart_baud) {
+        bool digits_only = uart_baud_value[0] != '\0';
+        for (const char *cursor = uart_baud_value; *cursor != '\0'; ++cursor) {
+            digits_only = digits_only && *cursor >= '0' && *cursor <= '9';
+        }
+        errno = 0;
+        char *baud_end = nullptr;
+        const unsigned long baud_rate = strtoul(uart_baud_value, &baud_end, 10);
+        if (!digits_only || errno == ERANGE || *baud_end != '\0' ||
+            baud_rate > UINT32_MAX ||
+            !leap_config::network::is_valid_microros_uart_baud_rate(static_cast<uint32_t>(baud_rate))) {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                               "invalid micro-ROS UART baud rate (9600-5000000)");
+            return ESP_FAIL;
+        }
+        config.microros_uart_baud_rate = static_cast<uint32_t>(baud_rate);
+    }
     if (!parse_comm_mode(comm_mode_value, &config.comm_mode)) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid comm mode");
         return ESP_FAIL;
@@ -911,6 +945,11 @@ static esp_err_t runtime_config_post_handler(httpd_req_t *req) {
     config.microros_agent_ip[sizeof(config.microros_agent_ip) - 1] = '\0';
     config.microros_agent_port = static_cast<uint16_t>(port);
 
+    const bool restart_required =
+        config.comm_mode != system_globals().runtime.wifi_comm_mode ||
+        strcmp(config.microros_agent_ip, system_globals().runtime.microros_agent_ip) != 0 ||
+        config.microros_agent_port != system_globals().runtime.microros_agent_port;
+
     esp_err_t err = wifi_save_runtime_config(&config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to save runtime config: %s", esp_err_to_name(err));
@@ -918,18 +957,26 @@ static esp_err_t runtime_config_post_handler(httpd_req_t *req) {
         return ESP_FAIL;
     }
 
-    system_globals().runtime.wifi_comm_mode = config.comm_mode;
-    snprintf(system_globals().runtime.microros_agent_ip, sizeof(system_globals().runtime.microros_agent_ip), "%s",
-             config.microros_agent_ip);
-    system_globals().runtime.microros_agent_port = config.microros_agent_port;
+    if (restart_required) {
+        system_globals().runtime.wifi_comm_mode = config.comm_mode;
+        snprintf(system_globals().runtime.microros_agent_ip, sizeof(system_globals().runtime.microros_agent_ip), "%s",
+                 config.microros_agent_ip);
+        system_globals().runtime.microros_agent_port = config.microros_agent_port;
+    }
+    // Only the micro-ROS task touches the UART and its ROS session.
+    system_globals().runtime.microros_uart_baud_rate.store(config.microros_uart_baud_rate);
 
-    ESP_LOGI(TAG, "Saved runtime config: comm=%s, micro-ROS agent=%s:%u",
+    ESP_LOGI(TAG, "Saved runtime config: comm=%s, micro-ROS agent=%s:%u, UART baud=%lu",
              SystemGlobals::WifiCommModeToRuntimeValue(system_globals().runtime.wifi_comm_mode),
              system_globals().runtime.microros_agent_ip,
-             static_cast<unsigned>(system_globals().runtime.microros_agent_port));
+             static_cast<unsigned>(system_globals().runtime.microros_agent_port),
+             static_cast<unsigned long>(config.microros_uart_baud_rate));
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_sendstr(req, "{\"ok\":true,\"restart\":true}");
-    xTaskCreate(restart_after_delay_task, "runtime_restart", 2048, NULL, 3, NULL);
+    httpd_resp_sendstr(req, restart_required ? "{\"ok\":true,\"restart\":true}"
+                                            : "{\"ok\":true,\"restart\":false}");
+    if (restart_required) {
+        xTaskCreate(restart_after_delay_task, "runtime_restart", 2048, NULL, 3, NULL);
+    }
     return ESP_OK;
 }
 

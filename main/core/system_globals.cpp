@@ -7,6 +7,7 @@
 SystemGlobals::SystemGlobals() {
     namespace motion_cfg = leap_config::motion;
     runtime.microros_agent_port = leap_config::network::kDefaultMicroRosAgentPort;
+    runtime.microros_uart_baud_rate = leap_config::network::kMicroRosUartBaudRate;
     snprintf(runtime.microros_agent_ip, sizeof(runtime.microros_agent_ip), "%s",
              leap_config::network::kDefaultMicroRosAgentIp);
     snprintf(runtime.device_name, sizeof(runtime.device_name), "%s", "Maturo_UNKNOWN");

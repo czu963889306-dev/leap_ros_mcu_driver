@@ -15,7 +15,7 @@
 - 支持独立 HC-SR04 超声波传感器，TRIG 使用 `GPIO21`，ECHO 使用 `GPIO47`。
 - micro-ROS 通过 `/ultrasonic` 话题发布超声波距离数据。
 - 支持 MAVLink UDP、MAVLink UART 与 micro-ROS 通信模式切换。
-- 支持 micro-ROS UART 模式：复用 MAVLink UART 的 UART0，921600 波特率，默认启动等待 8 秒后连接 Agent。
+- 支持 micro-ROS UART 模式：复用 MAVLink UART 的 UART0，默认 921600 波特率，可通过网页在线修改并断电保存，默认启动等待 8 秒后连接 Agent。
 - 支持长按 BOOT 键清除 Wi-Fi 配置，并重启回到配网模式。
 - 接入 I²C 手柄控制：左摇杆 Y 控制前后，右摇杆 X 控制转向；断连后自动发送零速指令。
 
@@ -59,14 +59,26 @@ main/
 | --- | --- | --- |
 | micro-ROS UART 启动等待 | `main/config/network_config.h` | `kMicroRosUartStartupDelayMs`，默认 `8000`；设为 `10000` 即等待 10 秒 |
 | Agent 默认地址和端口 | `main/config/network_config.h` | `kDefaultMicroRosAgentIp`、`kDefaultMicroRosAgentPort` |
-| micro-ROS / MAVLink 串口波特率 | `main/config/network_config.h` | `kMicroRosUartBaudRate` / `kMavlinkUartBaudRate` |
+| micro-ROS 串口波特率 | 网页“通信设置” | `microros_uart_baud_rate`，9600–5000000；仅修改此项无需重启，保存到 NVS |
+| micro-ROS 默认 / MAVLink 串口波特率 | `main/config/network_config.h` | `kMicroRosUartBaudRate` / `kMavlinkUartBaudRate` |
 | 雷达串口、自动识别和波特率 | `main/config/network_config.h` | `kLidarUartPort`、`kLidarBaudRate`（STL26）、`kCamsenseLidarBaudRate`、`kLidarProbePeriodMs`、`kLidarDisconnectTimeoutMs` |
 | 电机、编码器、传感器引脚 | `main/config/board_config.h` | 对应的 `kMotor*`、`kEncoder*`、`kUltrasonic*` 等 |
 | 轮径、轮距、编码器方向 | `main/config/motion_config.h` | `kWheelDiameterMm`、`kTrackWidthMm`、`kEncoderSigns` |
 | 速度 PID 默认值 | `main/config/motion_config.h` | `kDefaultSpeedKp`、`kDefaultSpeedKi`、`kDefaultSpeedKd` |
 | ROS 名称及发布周期 | `main/config/ros_config.h` | `kNodeName`、`k*Topic`、`k*Service`、`kPublishPeriodMs` |
 
-启动等待只作用于 micro-ROS UART 模式，从通信任务启动时开始计时。编译期参数修改后需要重新编译、烧录。已保存的 Wi-Fi、通信模式、Agent 地址和速度 PID 仍优先使用 NVS 配置；micro-ROS 本地 UDP 端口继续支持 `CONFIG_MICRO_ROS_LOCAL_PORT`。
+启动等待只作用于 micro-ROS UART 模式，从通信任务启动时开始计时。编译期参数修改后需要重新编译、烧录。已保存的 Wi-Fi、通信模式、Agent 地址、micro-ROS UART 波特率和速度 PID 仍优先使用 NVS 配置；micro-ROS 本地 UDP 端口继续支持 `CONFIG_MICRO_ROS_LOCAL_PORT`。
+
+在网页“通信设置”中修改 micro-ROS UART 波特率并保存。仅修改波特率时，固件会释放当前 micro-ROS 会话，等待串口发送完成，再使用新波特率重新连接，无需重启；同时修改通信模式或 Agent 地址/端口则仍会重启。上位机 Agent 的串口波特率必须同步修改，否则会持续等待连接。其他通信模式只保存此项，待进入 micro-ROS UART 模式后使用。首次升级时若 NVS 没有该配置，使用默认 `921600`。
+
+ESP32 每秒检查一次当前 XRCE 会话，连续三次无响应后释放并重新创建节点、话题和服务。上位机更换 ROS 域时，在 Agent 启动脚本中从当前 `ROS_DOMAIN_ID` 取值。例如 UDP 模式可以这样启动：
+
+```bash
+export XRCE_DOMAIN_ID_OVERRIDE="${ROS_DOMAIN_ID:-0}"
+exec ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888
+```
+
+UART 模式沿用现有的串口启动命令，在它前面执行同一行 `export`。固件使用保留值 255，需要支持域覆盖的 Agent。若由 systemd 或 Docker 启动，请让服务或容器与上位机 ROS 2 应用读取同一份持久化的 `ROS_DOMAIN_ID` 配置，例如 `42`。[Agent 域配置说明](https://micro-xrce-dds.docs.eprosima.com/en/stable/agent.html#domain-id)
 
 ## 构建与验证
 

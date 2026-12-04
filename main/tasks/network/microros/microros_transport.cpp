@@ -66,16 +66,26 @@ extern "C" size_t transport_read_udp(
 }
 
 static bool ensure_uart_driver_initialized(UartTransportContext *ctx) {
-    if (ctx == nullptr) {
+    static uint32_t applied_baud_rate = 0;
+    if (ctx == nullptr || !net_cfg::is_valid_microros_uart_baud_rate(ctx->baud_rate)) {
         return false;
     }
 
     if (s_uart_transport_initialized && uart_is_driver_installed(ctx->port)) {
-        return true;
+        if (applied_baud_rate == ctx->baud_rate) {
+            return true;
+        }
+        // The ROS session has already been destroyed by the owning task.
+        // Drain the old session's queued bytes before changing the UART clock.
+        if (uart_wait_tx_done(ctx->port, pdMS_TO_TICKS(1000)) != ESP_OK) {
+            return false;
+        }
     }
 
+    // A partially failed reconfiguration must not reuse the previous cache.
+    s_uart_transport_initialized = false;
     const uart_config_t uart_config = {
-        .baud_rate = net_cfg::kMicroRosUartBaudRate,
+        .baud_rate = static_cast<int>(ctx->baud_rate),
         .data_bits = UART_DATA_8_BITS,
         .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1,
@@ -128,6 +138,7 @@ static bool ensure_uart_driver_initialized(UartTransportContext *ctx) {
     }
 
     uart_flush_input(ctx->port);
+    applied_baud_rate = ctx->baud_rate;
     s_uart_transport_initialized = true;
     return true;
 }
@@ -203,6 +214,10 @@ bool setup_udp_transport() {
 bool setup_uart_transport() {
     memset(&s_uart_ctx, 0, sizeof(s_uart_ctx));
     s_uart_ctx.port = net_cfg::kMicroRosUartPort;
+    s_uart_ctx.baud_rate = system_globals().runtime.microros_uart_baud_rate.load();
+    if (!ensure_uart_driver_initialized(&s_uart_ctx)) {
+        return false;
+    }
     rmw_uros_set_custom_transport(
         true,
         &s_uart_ctx,

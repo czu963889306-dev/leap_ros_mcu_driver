@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <atomic>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -33,6 +34,7 @@ struct RuntimeSettings {
     volatile WifiCommMode wifi_comm_mode = WifiCommMode::kMicroRos;
     char microros_agent_ip[16] = {};
     uint16_t microros_agent_port = 0;
+    std::atomic<uint32_t> microros_uart_baud_rate{0};
     char device_name[32] = {};
     TargetHostInfo target_host_info = {};
 };

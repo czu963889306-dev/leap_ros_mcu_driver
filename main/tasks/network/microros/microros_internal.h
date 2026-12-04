@@ -63,6 +63,7 @@ struct UdpTransportContext {
 
 struct UartTransportContext {
     uart_port_t port;
+    uint32_t baud_rate;
 };
 
 extern UdpTransportContext s_udp_ctx;

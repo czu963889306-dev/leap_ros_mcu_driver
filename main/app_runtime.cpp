@@ -126,11 +126,13 @@ static void init_runtime_config(void) {
     snprintf(system_globals().runtime.microros_agent_ip, sizeof(system_globals().runtime.microros_agent_ip), "%s",
              config.microros_agent_ip);
     system_globals().runtime.microros_agent_port = config.microros_agent_port;
+    system_globals().runtime.microros_uart_baud_rate = config.microros_uart_baud_rate;
 
-    ESP_LOGI(TAG, "Runtime config: comm=%s, micro-ROS agent=%s:%u",
+    ESP_LOGI(TAG, "Runtime config: comm=%s, micro-ROS agent=%s:%u, UART baud=%lu",
              SystemGlobals::WifiCommModeToRuntimeValue(system_globals().runtime.wifi_comm_mode),
              system_globals().runtime.microros_agent_ip,
-             static_cast<unsigned>(system_globals().runtime.microros_agent_port));
+             static_cast<unsigned>(system_globals().runtime.microros_agent_port),
+             static_cast<unsigned long>(config.microros_uart_baud_rate));
 }
 
 static void init_pid_config(void) {
