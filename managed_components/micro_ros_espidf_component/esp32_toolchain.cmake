@@ -39,7 +39,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-exceptions -fno-rtti ${FLAGS} ${IDF
 add_compile_definitions(ESP_PLATFORM LWIP_IPV4 LWIP_IPV6 PLATFORM_NAME_FREERTOS)
 
 include_directories(
-        "/root/maturo_project/leap_low_v1/build/config"
+        "/root/maturo_project/leap_ros_mcu_driver/build/config"
         ${idf_path}/components/soc/${idf_target}/include
     )
 

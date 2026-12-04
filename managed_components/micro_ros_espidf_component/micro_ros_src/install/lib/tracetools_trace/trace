@@ -1,4 +1,4 @@
-#!/root/.espressif/python_env/idf5.5_py3.13_env/bin/python
+#!/root/.espressif/python_env/idf5.5_py3.10_env/bin/python
 # EASY-INSTALL-ENTRY-SCRIPT: 'tracetools-trace==4.1.1','console_scripts','trace'
 import re
 import sys
