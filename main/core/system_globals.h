@@ -31,7 +31,7 @@ struct SystemFlags {
 };
 
 struct RuntimeSettings {
-    volatile WifiCommMode wifi_comm_mode = WifiCommMode::kMicroRos;
+    volatile WifiCommMode wifi_comm_mode = WifiCommMode::kMicroRosUart;
     char microros_agent_ip[16] = {};
     uint16_t microros_agent_port = 0;
     std::atomic<uint32_t> microros_uart_baud_rate{0};

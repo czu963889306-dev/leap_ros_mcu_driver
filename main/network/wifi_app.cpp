@@ -121,7 +121,7 @@ void wifi_get_default_runtime_config(WifiRuntimeConfig *config) {
         return;
     }
 
-    config->comm_mode = WifiCommMode::kMicroRos;
+    config->comm_mode = WifiCommMode::kMicroRosUart;
     strncpy(config->microros_agent_ip, net_cfg::kDefaultMicroRosAgentIp,
             sizeof(config->microros_agent_ip) - 1);
     config->microros_agent_ip[sizeof(config->microros_agent_ip) - 1] = '\0';

@@ -67,7 +67,7 @@ main/
 | 速度 PID 默认值 | `main/config/motion_config.h` | `kDefaultSpeedKp`、`kDefaultSpeedKi`、`kDefaultSpeedKd` |
 | ROS 名称及发布周期 | `main/config/ros_config.h` | `kNodeName`、`k*Topic`、`k*Service`、`kPublishPeriodMs` |
 
-启动等待只作用于 micro-ROS UART 模式，从通信任务启动时开始计时。编译期参数修改后需要重新编译、烧录。已保存的 Wi-Fi、通信模式、Agent 地址、micro-ROS UART 波特率和速度 PID 仍优先使用 NVS 配置；micro-ROS 本地 UDP 端口继续支持 `CONFIG_MICRO_ROS_LOCAL_PORT`。
+默认通信模式为 micro-ROS UART，默认波特率为 `921600`。启动等待只作用于 micro-ROS UART 模式，从通信任务启动时开始计时。编译期参数修改后需要重新编译、烧录。已保存的 Wi-Fi、通信模式、Agent 地址、micro-ROS UART 波特率和速度 PID 仍优先使用 NVS 配置；micro-ROS 本地 UDP 端口继续支持 `CONFIG_MICRO_ROS_LOCAL_PORT`。
 
 在网页“通信设置”中修改 micro-ROS UART 波特率并保存。仅修改波特率时，固件会释放当前 micro-ROS 会话，等待串口发送完成，再使用新波特率重新连接，无需重启；同时修改通信模式或 Agent 地址/端口则仍会重启。上位机 Agent 的串口波特率必须同步修改，否则会持续等待连接。其他通信模式只保存此项，待进入 micro-ROS UART 模式后使用。首次升级时若 NVS 没有该配置，使用默认 `921600`。
 
