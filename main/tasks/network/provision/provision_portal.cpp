@@ -996,20 +996,18 @@ static int find_dns_question_end(const uint8_t *packet, int packet_len) {
     return index + 4;
 }
 
-static void captive_dns_task(void *pvParameters) {
+static int open_captive_dns_socket(uint32_t &ap_ip) {
     esp_netif_ip_info_t ap_ip_info = {};
     if (wifi_get_softap_ip_info(&ap_ip_info) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to get SoftAP IP info for captive DNS");
-        vTaskDelete(NULL);
-        return;
+        return -1;
     }
 
-    const uint32_t ap_ip = ap_ip_info.ip.addr;
+    ap_ip = ap_ip_info.ip.addr;
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) {
         ESP_LOGE(TAG, "Failed to create captive DNS socket");
-        vTaskDelete(NULL);
-        return;
+        return -1;
     }
 
     struct sockaddr_in server_addr = {};
@@ -1020,11 +1018,21 @@ static void captive_dns_task(void *pvParameters) {
     if (bind(sock, reinterpret_cast<struct sockaddr *>(&server_addr), sizeof(server_addr)) != 0) {
         ESP_LOGE(TAG, "Failed to bind captive DNS socket");
         close(sock);
-        vTaskDelete(NULL);
-        return;
+        return -1;
     }
 
     ESP_LOGI(TAG, "Captive DNS started on UDP/53");
+    return sock;
+}
+
+static void captive_dns_task(void *startup_task) {
+    uint32_t ap_ip = 0;
+    const int sock = open_captive_dns_socket(ap_ip);
+    xTaskNotifyGive(static_cast<TaskHandle_t>(startup_task));
+    if (sock < 0) {
+        vTaskDelete(NULL);
+        return;
+    }
 
     uint8_t request[kDnsPacketMaxSize] = {0};
     uint8_t response[kDnsPacketMaxSize] = {0};
@@ -1088,7 +1096,7 @@ static void captive_dns_task(void *pvParameters) {
     }
 }
 
-void provision_portal_start(void) {
+void provision_portal_start(bool enable_captive_dns) {
     if (s_http_buffer_mutex == nullptr) {
         s_http_buffer_mutex = xSemaphoreCreateMutex();
         if (s_http_buffer_mutex == nullptr) {
@@ -1160,7 +1168,13 @@ void provision_portal_start(void) {
     httpd_register_uri_handler(server, &uri_camera_provision);
     httpd_register_uri_handler(server, &uri_captive_all);
 
-    xTaskCreate(captive_dns_task, "captive_dns", 4096, NULL, 3, NULL);
+    if (enable_captive_dns) {
+        if (xTaskCreate(captive_dns_task, "captive_dns", 4096, xTaskGetCurrentTaskHandle(), 3, NULL) == pdPASS) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        } else {
+            ESP_LOGE(TAG, "Failed to start captive DNS task");
+        }
+    }
 
     ESP_LOGI(TAG, "Provisioning server started on port 80");
 }

@@ -1,29 +1,49 @@
 # leap_ros_mcu_driver
 
-软件版本：`v2.2`
+Leap_ROS 两轮差速底盘的 ESP32-S3 下位机固件，当前版本为 `v2.2`。固件负责电机控制、里程计和传感器采集，支持 micro-ROS 和 MAVLink。默认通过 **micro-ROS UART** 与上位机通信。
 
-`leap_ros_mcu_driver` 是 Leap_ROS 底盘的 ESP32-S3 下位机驱动固件，用于电机控制、里程计、IMU、雷达、超声波、电池状态、状态灯和外设数据采集。固件支持 micro-ROS 与 MAVLink 通信模式，并提供 Wi-Fi 配网页用于运行参数配置。
+## 首次使用
 
-## v2.2 功能
+### 通过串口连接 micro-ROS
 
-- 支持自动识别 LD STL26 和欢创 Camsense 雷达，断流后自动重新探测。
-- STL26 使用零角度偏置，两种雷达采用相同的角度镜像，输出完整 360° 扫描。
-- micro-ROS 定期校准时间，同步失败时重试，避免发布未同步的传感器时间戳。
-- 工程及生成固件统一命名为 `leap_ros_mcu_driver`。
+默认使用 UART0，TX 为 `GPIO43`，RX 为 `GPIO44`，波特率为 `921600`，格式为 8N1，无硬件流控。上位机的 micro-ROS Agent 应使用相同的波特率。只使用串口时可以跳过 Wi-Fi 配置。
 
-- 支持通过服务通讯修改速度 PID 参数，并提供获取 PID 参数服务。
-- 支持独立 HC-SR04 超声波传感器，TRIG 使用 `GPIO21`，ECHO 使用 `GPIO47`。
-- micro-ROS 通过 `/ultrasonic` 话题发布超声波距离数据。
-- 支持 MAVLink UDP、MAVLink UART 与 micro-ROS 通信模式切换。
-- 支持 micro-ROS UART 模式：复用 MAVLink UART 的 UART0，默认 921600 波特率，可通过网页在线修改并断电保存，默认启动等待 8 秒后连接 Agent。
-- 支持长按 BOOT 键清除 Wi-Fi 配置，并重启回到配网模式。
-- 接入 I²C 手柄控制：左摇杆 Y 控制前后，右摇杆 X 控制转向；断连后自动发送零速指令。
+启动顺序取决于设备中保存的网络配置。固件先连接 Wi-Fi 或开启配网热点，再启动网页服务，最后创建 micro-ROS 任务。UART 模式下，micro-ROS 任务启动后等待 **2 秒** 再尝试连接 Agent，原先需要等待 8 秒。如果保存的网络不可用，设备会先等待 Wi-Fi 连接超时。
 
-## 底盘参数
+### 配置 Wi-Fi
 
-- 两轮差速底盘：轮径 `65 mm`、轮距 `131.7 mm`、每圈编码器计数 `4680`，集中在 `main/config/motion_config.h`。
-- 雷达在 UART1、RX GPIO41 自动识别 LD STL26（230400 波特率）或欢创 Camsense（115200 波特率）。STL26 不加角度偏置，欢创保留 18.5° 偏置，两种雷达均采用相同的角度镜像并开放完整 360°。支持电池 ADC、HC-SR04、单舵机、I²C 手柄和四种通信模式。
-- 目录组织参考 `leap_ros_four`；硬件参数和协议保持本工程配置，不包含机械臂运动学、机械臂任务或机械臂 ROS 接口。
+固件不再内置目标网络的名称和密码。已保存的网络和通信设置在升级后继续生效，前提是保留了 NVS 数据。
+
+| 启动时的网络状态 | 设备行为 |
+| --- | --- |
+| 首次使用、已清除 Wi-Fi 配置或 SSID 为空 | 直接开启配网热点，状态灯快闪 |
+| 已保存 Wi-Fi，且在 15 秒内取得 IP | 使用该网络，可通过设备的局域网 IP 访问设置页 |
+| 已保存 Wi-Fi，但 15 秒内未取得 IP | 切换到配网热点，状态灯快闪 |
+
+1. 连接以 `Maturo_` 开头、后接设备 MAC 地址的开放热点。
+2. 如果配网页没有自动弹出，在浏览器中打开 [http://192.168.4.1](http://192.168.4.1)。
+3. 选择目标 Wi-Fi，输入密码并保存。设备会自动重启并尝试连接该网络。
+
+需要重新配网时，在设备正常运行期间按住 **BOOT** 键至少 3 秒。状态灯快闪后松开，设备将重启并进入配网模式。此操作只清除 Wi-Fi 凭据，保留通信模式和 PID 等设置。
+
+> 配网热点无需密码。保存 Wi-Fi 后，micro-ROS 会通过 `/wifi_config` 话题发布包含 SSID 和密码的 JSON 数据。请在可信网络中配网，并限制该话题的访问范围。
+
+## 通信与底盘功能
+
+在网页的「通信设置」中选择一种通信模式。修改模式或 Agent 地址、端口后设备会重启。仅修改 micro-ROS UART 波特率时无需重启，新值会保存到 NVS。正在使用串口通信时，设备会以新波特率重建会话，请同步调整上位机 Agent。
+
+| 通信模式 | 默认参数 |
+| --- | --- |
+| micro-ROS UART（默认） | UART0，`921600`，网页可设范围为 `9600–5000000` |
+| micro-ROS UDP | Wi-Fi，Agent 地址为 `192.168.31.214:8888` |
+| MAVLink UART | UART0，`230400` |
+| MAVLink UDP | Wi-Fi，本地端口为 `14550` |
+
+- **运动控制**使用两轮差速模型，轮径为 65 mm，轮距为 131.7 mm，每圈编码器计数为 4680。通过 `/get_speed_pid` 和 `/set_speed_pid` 服务读取和保存速度 PID。
+- **雷达**通过 UART1 的 `GPIO41` 自动识别 LD STL26（230400）和欢创 Camsense（115200），断流后自动重新探测。两者采用相同的角度镜像，输出完整 360° 扫描，角度偏置分别为 0° 和 18.5°。
+- **传感器**提供里程计、IMU、电池状态和超声波数据。HC-SR04 使用 `GPIO21` 触发、`GPIO47` 接收回波，距离通过 `/ultrasonic` 发布。
+- **I²C 手柄**使用左摇杆 Y 轴控制前后、右摇杆 X 轴控制转向，断连后发送零速指令。
+- **时间同步**由 micro-ROS 定期执行。首次同步成功后才发布带时间戳的传感器数据，失败时自动重试。
 
 ## 代码结构
 
@@ -48,7 +68,7 @@ main/
     └── network/
         ├── microros/                 # task、runtime、state、transport、发布、订阅、服务
         ├── mavlink/                  # 共用协议处理、UDP 和 UART 任务
-        └── provision/                # 任务入口、HTTP/DNS、独立 HTML 页面
+        └── provision/                # 配网 HTTP/DNS 服务、独立 HTML 页面
 ```
 
 共享状态通过 `system_globals()` 访问，例如 `system_globals().queues.motion_cmd`、`system_globals().runtime.wifi_comm_mode`。主机信息的临界区锁仍保留。
@@ -57,7 +77,8 @@ main/
 
 | 修改内容 | 文件 | 配置项 |
 | --- | --- | --- |
-| micro-ROS UART 启动等待 | `main/config/network_config.h` | `kMicroRosUartStartupDelayMs`，默认 `8000`；设为 `10000` 即等待 10 秒 |
+| Wi-Fi 连接超时 | `main/config/network_config.h` | `kWifiConnectTimeoutMs`，默认 `15000`（15 秒） |
+| micro-ROS UART 启动等待 | `main/config/network_config.h` | `kMicroRosUartStartupDelayMs`，默认 `2000`（2 秒） |
 | Agent 默认地址和端口 | `main/config/network_config.h` | `kDefaultMicroRosAgentIp`、`kDefaultMicroRosAgentPort` |
 | micro-ROS 串口波特率 | 网页“通信设置” | `microros_uart_baud_rate`，9600–5000000；仅修改此项无需重启，保存到 NVS |
 | micro-ROS 默认 / MAVLink 串口波特率 | `main/config/network_config.h` | `kMicroRosUartBaudRate` / `kMavlinkUartBaudRate` |
@@ -67,33 +88,53 @@ main/
 | 速度 PID 默认值 | `main/config/motion_config.h` | `kDefaultSpeedKp`、`kDefaultSpeedKi`、`kDefaultSpeedKd` |
 | ROS 名称及发布周期 | `main/config/ros_config.h` | `kNodeName`、`k*Topic`、`k*Service`、`kPublishPeriodMs` |
 
-默认通信模式为 micro-ROS UART，默认波特率为 `921600`。启动等待只作用于 micro-ROS UART 模式，从通信任务启动时开始计时。编译期参数修改后需要重新编译、烧录。已保存的 Wi-Fi、通信模式、Agent 地址、micro-ROS UART 波特率和速度 PID 仍优先使用 NVS 配置；micro-ROS 本地 UDP 端口继续支持 `CONFIG_MICRO_ROS_LOCAL_PORT`。
+修改编译期参数后需要重新编译和烧录。已保存的通信模式、Agent 地址、串口波特率和速度 PID 优先使用 NVS 中的值。micro-ROS 本地 UDP 端口可通过 `CONFIG_MICRO_ROS_LOCAL_PORT` 设置。
 
-在网页“通信设置”中修改 micro-ROS UART 波特率并保存。仅修改波特率时，固件会释放当前 micro-ROS 会话，等待串口发送完成，再使用新波特率重新连接，无需重启；同时修改通信模式或 Agent 地址/端口则仍会重启。上位机 Agent 的串口波特率必须同步修改，否则会持续等待连接。其他通信模式只保存此项，待进入 micro-ROS UART 模式后使用。首次升级时若 NVS 没有该配置，使用默认 `921600`。
+## micro-ROS Agent 与 ROS 域
 
-ESP32 每秒检查一次当前 XRCE 会话，连续三次无响应后释放并重新创建节点、话题和服务。上位机更换 ROS 域时，在 Agent 启动脚本中从当前 `ROS_DOMAIN_ID` 取值。例如 UDP 模式可以这样启动：
+在已加载 ROS 2 和 micro-ROS Agent 环境的上位机上，按固件当前的通信模式选择一组命令。串口示例中的 `/dev/ttyUSB0` 需替换为实际设备路径。
+
+**默认 UART 模式**
 
 ```bash
 export XRCE_DOMAIN_ID_OVERRIDE="${ROS_DOMAIN_ID:-0}"
-exec ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888
+ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600
 ```
 
-UART 模式沿用现有的串口启动命令，在它前面执行同一行 `export`。固件使用保留值 255，需要支持域覆盖的 Agent。若由 systemd 或 Docker 启动，请让服务或容器与上位机 ROS 2 应用读取同一份持久化的 `ROS_DOMAIN_ID` 配置，例如 `42`。[Agent 域配置说明](https://micro-xrce-dds.docs.eprosima.com/en/stable/agent.html#domain-id)
+**UDP 模式**
+
+确认网页中配置的 Agent 地址指向上位机，端口与下方命令一致。
+
+```bash
+export XRCE_DOMAIN_ID_OVERRIDE="${ROS_DOMAIN_ID:-0}"
+ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888
+```
+
+连接后可在同一 ROS 域内运行 `ros2 topic hz /odom` 检查里程计发布频率。ESP32 每秒检查一次 XRCE 会话，连续三次无响应后重新创建节点、话题和服务。
+
+固件使用保留值 255，需要支持域覆盖的 Agent。若由 systemd 或 Docker 启动，请让服务或容器与上位机 ROS 2 应用读取同一份持久化的 `ROS_DOMAIN_ID` 配置，例如 `42`。[Agent 域配置说明](https://micro-xrce-dds.docs.eprosima.com/en/stable/agent.html#domain-id)
 
 ## 构建与验证
 
-在已加载 ESP-IDF 环境的终端中执行 `idf.py build`。固件为 `build/leap_ros_mcu_driver.bin`，整包为 `build/merged-binary.bin`。
+目标芯片为 ESP32-S3，已在 ESP-IDF v5.5.3 环境中构建。在已加载 ESP-IDF 环境的终端中，从仓库根目录执行 `idf.py build`。应用固件为 `build/leap_ros_mcu_driver.bin`，合并镜像为 `build/merged-binary.bin`。
 
-两轮运动学可在主机上独立验证，无需连接开发板：
+以下三组主机测试无需连接开发板。
 
 ```bash
+# 两轮差速运动学
 g++ -std=c++17 -Wall -Wextra -Werror -I main/config -I main/control \
     tests/differential_kinematics_test.cpp main/control/differential_kinematics.cpp \
     -o /tmp/leap_low_kinematics_test
 /tmp/leap_low_kinematics_test
-```
 
-雷达解析与自动识别可执行 `bash tests/run_lidar_tests.sh` 在主机验证，覆盖 STL26 全 360°、高密度扫描、近距与空回波、错帧、欢创解析、自动识别和断流重探测。
+# 雷达解析、自动识别和断流恢复
+bash tests/run_lidar_tests.sh
+
+# micro-ROS 时间同步、重连和时钟跳变
+cmake -S tests -B build/host-tests
+cmake --build build/host-tests
+ctest --test-dir build/host-tests --output-on-failure
+```
 
 上板验证应覆盖前进/后退/原地转向、手柄接管、四种通信模式、ROS 电池和超声波话题、两种雷达的自动识别及断流恢复，以及配网和 PID 保存重启。
 

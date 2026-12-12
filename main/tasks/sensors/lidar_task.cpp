@@ -48,10 +48,6 @@ static void start_lidar_pwm() {
 static void set_lidar_pwm_duty(uint32_t duty) {
     ESP_ERROR_CHECK(ledc_set_duty(kPwmMode, kPwmChannel, duty));
     ESP_ERROR_CHECK(ledc_update_duty(kPwmMode, kPwmChannel));
-    ESP_LOGI(TAG, "Motor PWM on GPIO%d: %lu Hz, %.1f%% duty",
-             static_cast<int>(board_cfg::kLidarPwmPin),
-             static_cast<unsigned long>(board_cfg::kLidarPwmFrequencyHz),
-             100.0 * duty / kPwmFullDuty);
 }
 
 static int baud_rate(LidarModel model) {

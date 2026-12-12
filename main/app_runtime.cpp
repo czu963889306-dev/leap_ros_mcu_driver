@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "i2c_bus_lock.h"
 #include "pid_config.h"
+#include "provision_portal.h"
 #include "msg/gamepad_msg.h"
 #include "msg/imu_msg.h"
 #include "msg/battery_msg.h"
@@ -86,13 +87,14 @@ static void wifi_start_task(void *p) {
         status_led.SetMode(StatusLedMode::kFastBlink);
     }
 
-    xTaskCreate(wifi_provision_task, "wifi_provision", 6144, NULL, 3, NULL);
-    if (sta_connected && system_globals().runtime.wifi_comm_mode != WifiCommMode::kMavlinkUart &&
-        system_globals().runtime.wifi_comm_mode != WifiCommMode::kMicroRosUart) {
+    // Create the portal's HTTP and DNS tasks before the final communication task.
+    provision_portal_start(!sta_connected);
+    const WifiCommMode mode = system_globals().runtime.wifi_comm_mode;
+    if (mode == WifiCommMode::kMicroRos || mode == WifiCommMode::kMicroRosUart ||
+        (mode == WifiCommMode::kMavlinkUdp && sta_connected)) {
         start_comm_task();
-    } else if (!sta_connected && system_globals().runtime.wifi_comm_mode != WifiCommMode::kMavlinkUart &&
-               system_globals().runtime.wifi_comm_mode != WifiCommMode::kMicroRosUart) {
-        ESP_LOGW(TAG, "STA not connected; communication task is not started");
+    } else if (mode == WifiCommMode::kMavlinkUdp) {
+        ESP_LOGW(TAG, "STA not connected; MAVLink UDP task is not started");
     }
 
     s_wifi_start_task_handle = nullptr;
@@ -203,12 +205,11 @@ void app_runtime_startup(void) {
         ESP_LOGE(TAG, "Failed to start gamepad I2C task");
     }
     xTaskCreate(lidar_task, "lidar", 8192, NULL, 4, NULL);
-    if (system_globals().runtime.wifi_comm_mode == WifiCommMode::kMavlinkUart ||
-        system_globals().runtime.wifi_comm_mode == WifiCommMode::kMicroRosUart) {
+    if (system_globals().runtime.wifi_comm_mode == WifiCommMode::kMavlinkUart) {
         start_comm_task();
     }
     xTaskCreate(camera_task, "camera_task", 4096, NULL, 3, NULL);
-    xTaskCreate(wifi_start_task, "wifi_start", 4096, NULL, 3, &s_wifi_start_task_handle);
+    xTaskCreate(wifi_start_task, "wifi_start", 6144, NULL, 3, &s_wifi_start_task_handle);
 
     s_runtime_started = true;
     ESP_LOGI(TAG, "Leap low runtime started");

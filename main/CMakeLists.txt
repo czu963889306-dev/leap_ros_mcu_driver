@@ -16,7 +16,6 @@ set(APP_SRCS
     "tasks/network/mavlink/mavlink_common.cpp"
     "tasks/network/mavlink/mavlink_udp_task.cpp"
     "tasks/network/mavlink/mavlink_uart_task.cpp"
-    "tasks/network/provision/wifi_provision_task.cpp"
     "tasks/network/provision/provision_portal.cpp"
     "tasks/network/microros/microros_state.cpp"
     "tasks/network/microros/microros_transport.cpp"

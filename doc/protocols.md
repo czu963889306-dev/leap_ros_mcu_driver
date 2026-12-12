@@ -10,12 +10,12 @@
 
 | 模式 | 运行值 | 默认 |
 | --- | --- | --- |
-| micro-ROS | `micro_ros` | 是 |
-| micro-ROS UART | `microros_uart` | 否 |
+| micro-ROS UDP | `micro_ros` | 否 |
+| micro-ROS UART | `microros_uart` | 是 |
 | MAVLink UDP | `mavlink_udp` | 否 |
 | MAVLink UART | `uart_mavlink` | 否 |
 
-通信模式保存在 NVS 的运行配置中，可通过网页配置页面修改。默认 micro-ROS agent 地址为 `192.168.31.214:8888`。
+通信模式保存在 NVS 中，可在网页的「通信设置」中修改。micro-ROS UDP 的默认 Agent 地址为 `192.168.31.214:8888`。
 
 ## 单位约定
 
@@ -31,9 +31,9 @@
 
 ## micro-ROS
 
-`micro_ros` 模式使用 Wi-Fi UDP；`microros_uart` 模式使用与 MAVLink UART 相同的 UART0，不依赖 Wi-Fi 连接。UART 参数为 GPIO43 (TX)、GPIO44 (RX)、默认 921600 波特率（网页可修改，范围 9600–5000000）、8N1、无硬件流控。进入 UART 模式后固件默认等待系统启动 8 秒，再建立 micro-ROS 会话，无需额外握手；串口接收数据按二进制 XRCE-DDS 帧处理，不打印接收内容。
+`micro_ros` 使用 Wi-Fi UDP，`microros_uart` 使用与 MAVLink UART 共用的 UART0。串口 TX 为 GPIO43，RX 为 GPIO44，格式为 8N1，无硬件流控。默认波特率为 921600，在网页中可调整为 9600–5000000。
 
-`micro_ros` 传输方式为基于 Wi-Fi 的自定义 UDP；`microros_uart` 传输方式为 UART0 自定义串口传输。
+设备取得 Wi-Fi IP 或开启配网热点后，先启动配网服务，再创建 micro-ROS 任务。UART 模式无需连接 Wi-Fi，任务启动 2 秒后尝试建立会话。若设备保存了不可用的网络，创建任务前会先等待最多 15 秒。串口接收数据按二进制 XRCE-DDS 帧处理，无需额外握手，不打印接收内容。
 
 | 项目 | 值 |
 | --- | --- |
@@ -87,7 +87,7 @@ ctest --test-dir /tmp/leap-time-sync-tests --output-on-failure
 | `/scan` | `sensor_msgs/msg/LaserScan` | 10 Hz | `laser_frame` | 360 个点，角度增量 1 度，范围 0.02-12.0 m |
 | `/battery_state` | `sensor_msgs/msg/BatteryState` | 10 Hz | `battery` | 电压与电量百分比；锂电池，放电状态 |
 | `/ultrasonic` | `sensor_msgs/msg/Range` | 10 Hz | `ultrasonic_link` | HC-SR04 超声波距离，单位 m |
-| `/wifi_config` | `std_msgs/msg/String` | 1 Hz | 无 | 已保存的 STA 凭据 JSON：`{"ssid":"<name>","password":"<password>"}` |
+| `/wifi_config` | `std_msgs/msg/String` | 1 Hz | 无 | 仅在有已保存的 Wi-Fi 凭据时发布，内容为 `{"ssid":"<name>","password":"<password>"}` |
 
 雷达在 UART1（RX GPIO41）自动识别 STL26（230400 波特率）与欢创 Camsense（115200 波特率）。每种波特率探测 1.5 秒，收到 3 个有效协议帧后锁定；连续 2 秒无有效帧则清空旧扫描并重新探测。
 

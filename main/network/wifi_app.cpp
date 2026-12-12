@@ -54,8 +54,14 @@ static void clear_connected_sta_credentials(void) {
     portEXIT_CRITICAL(&s_sta_credentials_lock);
 }
 
-static esp_err_t load_saved_sta_credentials(char *ssid, size_t ssid_size,
-                                            char *password, size_t password_size) {
+esp_err_t wifi_load_sta_credentials(char *ssid, size_t ssid_size,
+                                    char *password, size_t password_size) {
+    if (ssid == nullptr || ssid_size == 0 || password == nullptr || password_size == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ssid[0] = '\0';
+    password[0] = '\0';
+
     nvs_handle_t handle;
     esp_err_t err = nvs_open(net_cfg::kWifiCfgNamespace, NVS_READONLY, &handle);
     if (err != ESP_OK) {
@@ -85,26 +91,11 @@ static esp_err_t load_saved_sta_credentials(char *ssid, size_t ssid_size,
     }
 
     nvs_close(handle);
-    return err;
-}
-
-esp_err_t wifi_load_sta_credentials_or_default(char *ssid, size_t ssid_size,
-                                               char *password, size_t password_size) {
-    if (ssid == NULL || ssid_size == 0 || password == NULL || password_size == 0) {
-        return ESP_ERR_INVALID_ARG;
+    if (err != ESP_OK || ssid[0] == '\0') {
+        ssid[0] = '\0';
+        password[0] = '\0';
+        return err == ESP_OK ? ESP_ERR_NVS_NOT_FOUND : err;
     }
-
-    ssid[0] = '\0';
-    password[0] = '\0';
-    const esp_err_t err = load_saved_sta_credentials(ssid, ssid_size, password, password_size);
-    if (err == ESP_OK || err == kProvisionOnlyCredentials) {
-        return err;
-    }
-
-    strncpy(ssid, net_cfg::kDefaultStaSsid, ssid_size - 1);
-    ssid[ssid_size - 1] = '\0';
-    strncpy(password, net_cfg::kDefaultStaPassword, password_size - 1);
-    password[password_size - 1] = '\0';
     return ESP_OK;
 }
 
@@ -218,7 +209,6 @@ void wifi_init_softap(void) {
 
 bool wifi_init_sta(void) {
     ensure_wifi_stack_ready();
-    s_sta_auto_connect_enabled = true;
 
     if (s_sta_netif == nullptr) {
         s_sta_netif = esp_netif_create_default_wifi_sta();
@@ -234,18 +224,14 @@ bool wifi_init_sta(void) {
 
     char ssid[33] = {0};
     char password[65] = {0};
-    esp_err_t creds_err = load_saved_sta_credentials(ssid, sizeof(ssid), password, sizeof(password));
-    if (creds_err == ESP_OK) {
-        ESP_LOGI(TAG, "Using saved STA credentials for SSID: %s", ssid);
-    } else if (creds_err == kProvisionOnlyCredentials) {
-        ESP_LOGW(TAG, "Wi-Fi provisioning mode requested; skipping saved/default STA credentials.");
+    const esp_err_t err = wifi_load_sta_credentials(ssid, sizeof(ssid), password, sizeof(password));
+    if (err != ESP_OK) {
+        ESP_LOGI(TAG, "Starting Wi-Fi provisioning (%s)", esp_err_to_name(err));
         return false;
-    } else {
-        strncpy(ssid, net_cfg::kDefaultStaSsid, sizeof(ssid) - 1);
-        strncpy(password, net_cfg::kDefaultStaPassword, sizeof(password) - 1);
-        ESP_LOGW(TAG, "Saved STA credentials not found, trying default SSID: %s", ssid);
     }
 
+    ESP_LOGI(TAG, "Using saved STA credentials for SSID: %s", ssid);
+    s_sta_auto_connect_enabled = true;
     wifi_config_t wifi_config = {};
     fill_sta_config(&wifi_config, ssid, password);
     cache_pending_sta_credentials(ssid, password);

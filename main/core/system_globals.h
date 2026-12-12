@@ -88,7 +88,6 @@ void peripheral_task(void *p);
 void mavlink_udp_task(void *pvParameters);
 void mavlink_uart_task(void *pvParameters);
 void lidar_task(void *p);
-void wifi_provision_task(void *pvParameters);
 void espnow_task(void *p); // <--- 新增 ESP-NOW 任务声明
 void gamepad_i2c_task(void *p);
 void microros_task(void *p);

@@ -47,8 +47,7 @@ static bool build_wifi_config_payload(char *ssid_out, size_t ssid_out_size) {
 
     char ssid[33] = {};
     char password[65] = {};
-    if (wifi_load_sta_credentials_or_default(ssid, sizeof(ssid), password, sizeof(password)) != ESP_OK ||
-        ssid[0] == '\0') {
+    if (wifi_load_sta_credentials(ssid, sizeof(ssid), password, sizeof(password)) != ESP_OK) {
         return false;
     }
 
